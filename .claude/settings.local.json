@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find C:UserslucasDesktopPORTFOLIOportfolio -type f -name *translat*)",
+      "Bash(find C:UserslucasDesktopPORTFOLIOportfolio -type f -path *public* -name *.json)"
+    ]
+  }
+}

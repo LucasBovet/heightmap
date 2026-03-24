@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image → 3D Heightmap</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f0f12;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+      color: #fff;
+    }
+
+    p.subtitle {
+      color: #888;
+      margin-bottom: 2rem;
+      font-size: 0.95rem;
+    }
+
+    .card {
+      background: #1a1a22;
+      border: 1px solid #2a2a36;
+      border-radius: 16px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.4rem;
+    }
+
+    /* Drop zone */
+    .drop-zone {
+      border: 2px dashed #3a3a50;
+      border-radius: 12px;
+      padding: 2.5rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      position: relative;
+    }
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: #6c63ff;
+      background: #1e1e2e;
+    }
+    .drop-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .drop-zone .icon {
+      font-size: 2.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .drop-zone p { color: #888; font-size: 0.9rem; }
+    .drop-zone p span { color: #6c63ff; font-weight: 500; }
+
+    #preview {
+      display: none;
+      width: 100%;
+      max-height: 200px;
+      object-fit: contain;
+      border-radius: 8px;
+      border: 1px solid #2a2a36;
+    }
+
+    /* Scale control */
+    label.field-label {
+      font-size: 0.85rem;
+      color: #aaa;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.4rem;
+    }
+    label.field-label span { color: #fff; font-weight: 500; }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #6c63ff;
+    }
+
+    /* Button */
+    button#convertBtn {
+      background: #6c63ff;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 0.85rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    button#convertBtn:hover:not(:disabled) { background: #574fd6; }
+    button#convertBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Status */
+    #status {
+      font-size: 0.88rem;
+      text-align: center;
+      min-height: 1.2em;
+      color: #888;
+    }
+    #status.error { color: #ff6b6b; }
+    #status.success { color: #6bff9e; }
+
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid #ffffff44;
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <h1>Image → 3D Heightmap</h1>
+  <p class="subtitle">Converts pixel brightness into a 3D mesh you can print or import anywhere.</p>
+
+  <div class="card">
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept="image/*" />
+      <div class="icon">🖼️</div>
+      <p><span>Click to upload</span> or drag & drop</p>
+      <p>PNG, JPG, WEBP, BMP…</p>
+    </div>
+
+    <img id="preview" alt="Preview" />
+
+    <div>
+      <label class="field-label" for="scaleRange">
+        Height scale
+        <span id="scaleValue">20</span>
+      </label>
+      <input type="range" id="scaleRange" min="1" max="100" value="20" step="1" />
+    </div>
+
+    <button id="convertBtn" disabled>Convert to STL</button>
+    <div id="status"></div>
+  </div>
+
+  <script>
+    const dropZone   = document.getElementById("dropZone");
+    const fileInput  = document.getElementById("fileInput");
+    const preview    = document.getElementById("preview");
+    const scaleRange = document.getElementById("scaleRange");
+    const scaleValue = document.getElementById("scaleValue");
+    const convertBtn = document.getElementById("convertBtn");
+    const status     = document.getElementById("status");
+
+    let selectedFile = null;
+
+    // Drag visual feedback
+    dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+    dropZone.addEventListener("dragleave", ()  => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      const f = e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    });
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files[0]) handleFile(fileInput.files[0]);
+    });
+
+    function handleFile(file) {
+      selectedFile = file;
+      const url = URL.createObjectURL(file);
+      preview.src = url;
+      preview.style.display = "block";
+      convertBtn.disabled = false;
+      status.textContent = "";
+      status.className = "";
+    }
+
+    scaleRange.addEventListener("input", () => {
+      scaleValue.textContent = scaleRange.value;
+    });
+
+    convertBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+
+      convertBtn.disabled = true;
+      status.className = "";
+      status.innerHTML = '<span class="spinner"></span>Converting…';
+
+      const formData = new FormData();
+      formData.append("image", selectedFile);
+      formData.append("scale", scaleRange.value);
+
+      try {
+        const res = await fetch("/convert", { method: "POST", body: formData });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || "Unknown error");
+        }
+
+        const blob = await res.blob();
+        const filename = res.headers.get("Content-Disposition")
+          ?.match(/filename="?([^"]+)"?/)?.[1] ?? "heightmap.stl";
+
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+
+        status.textContent = "✓ Download started!";
+        status.className = "success";
+      } catch (err) {
+        status.textContent = "Error: " + err.message;
+        status.className = "error";
+      } finally {
+        convertBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
